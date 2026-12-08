@@ -1,5 +1,7 @@
 """
-Done: straight, bent (L-shape only).  Not done: general, branching tree.
+TODO:
+Done: straight, bent (L-shape only), general, branching tree.
+Not Done: 
 """
 import random
 

@@ -1,11 +1,11 @@
 """Select one public action from each immutable world observation.
 
-Idea: a breadth-first search (a QUEUE) explores every situation the explorer
-can reach, one turn at a time. Each situation remembers its PARENT, so the
+Docu: using breadth-first search (QUEUE) that explores every situation the explorer
+can reach, one turn at a time. Each situation remembers its parent, so the
 route can be rebuilt by walking back along the links.
 
-Done: moves, collect, engage, WAIT, best-score route, exit,
-      visible patrols (repeating schedule, phase), deadline.
+Done: moves, collect, engage, wait, best-score route, exit,
+      visible patrols (repeating schedule).
 """
 from collections import deque
 

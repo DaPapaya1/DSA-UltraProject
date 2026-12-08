@@ -1,13 +1,11 @@
-"""TODO: select one public action from each immutable world observation."""
-from src.api import WorldAction, WorldSnapshot
+"""Select one public action from each immutable world observation.
 
-"""
 Idea: a breadth-first search (a QUEUE) explores every situation the explorer
 can reach, one turn at a time. Each situation remembers its PARENT, so the
 route can be rebuilt by walking back along the links.
 
-Done so far : moves, collect, engage, best-score route, exit (no patrols).
-Not done yet: moving patrols, WAIT, deadlines, a smarter fallback.
+Done: moves, collect, engage, WAIT, best-score route, exit,
+      visible patrols (repeating schedule, phase), deadline.
 """
 from collections import deque
 
@@ -48,17 +46,43 @@ class AgentController:
             self._plan = self._make_plan(state)
         if len(self._plan) > 0:
             return self._plan.pop(0)[3]
-        return WorldAction(WorldActionType.EXIT)   # TODO: better fallback
+        if WorldActionType.WAIT in state.allowed_actions:
+            return WorldAction.wait()          # no safe plan found: do nothing
+        return WorldAction(WorldActionType.EXIT)
 
     def _make_plan(self, state):
         level = state.level
         self._rows = level.terrain.terrain_rows
         self._goal = (level.exit.row, level.exit.column)
         self._state = state
+        self._can_wait = WorldActionType.WAIT in state.allowed_actions
 
-        # Artifacts and enemies as parallel lists (index i matches).
+        # The last turn on which an accepted action may happen.
+        self._limit = state.max_turns
+        if state.deadline_turn is not None:
+            self._limit = min(self._limit, state.deadline_turn)
+
+        # Patrols move on a schedule and cannot be engaged, so they are NOT static enemies.
+        self._patrols = list(level.patrols)
+        patrol_ids = []
+        for patrol in self._patrols:
+            patrol_ids.append(patrol.enemy_id)
+        self._base_turn = state.turn
+        self._phase0 = []        # each patrol's phase right now
+        for patrol in self._patrols:
+            phase = (patrol.initial_phase + state.turn) % len(patrol.positions)
+            for observation in state.enemy_observations:
+                if observation.enemy_id == patrol.enemy_id and observation.phase is not None:
+                    phase = observation.phase
+            self._phase0.append(phase)
+        self._cells_at = {}      # turn -> set of cells occupied by patrols
+
+        # Artifacts and static enemies as parallel lists (index i matches).
         self._artifacts = list(level.artifacts)
-        self._enemies = list(level.enemies)
+        self._enemies = []
+        for enemy in level.enemies:
+            if enemy.enemy_id not in patrol_ids:
+                self._enemies.append(enemy)
         collected = []
         for artifact in self._artifacts:
             collected.append(artifact.artifact_id in state.collected_artifact_ids)
@@ -76,12 +100,13 @@ class AgentController:
 
         while len(queue) > 0:
             node = queue.popleft()
-            if (node.row, node.column) == self._goal and node.turn < state.max_turns:
+            # EXIT is one more accepted action, so it must still fit before the limit.
+            if (node.row, node.column) == self._goal and node.turn < self._limit:
                 result = self._score(node)
                 if best_result is None or result > best_result:
                     best_result = result
                     best_node = node
-            if node.turn + 1 >= state.max_turns:
+            if node.turn + 1 >= self._limit:
                 continue
             for child in self._children(node):
                 key = self._key(child)
@@ -93,9 +118,23 @@ class AgentController:
             return []
         return self._rebuild_plan(best_node)
 
+    def _patrol_cells(self, turn):
+        """Cells occupied by patrols after `turn` accepted actions in total."""
+        if turn not in self._cells_at:
+            cells = set()
+            for i in range(len(self._patrols)):
+                positions = self._patrols[i].positions
+                phase = (self._phase0[i] + turn - self._base_turn) % len(positions)
+                cells.add((positions[phase].row, positions[phase].column))
+            self._cells_at[turn] = cells
+        return self._cells_at[turn]
+
     def _key(self, node):
         """Same value for two nodes in the same situation."""
-        return (node.row, node.column, tuple(node.collected), tuple(node.defeated))
+        key = (node.row, node.column, tuple(node.collected), tuple(node.defeated))
+        if len(self._patrols) > 0:
+            key = key + (node.turn,)    # with patrols, WHEN you are somewhere matters
+        return key
 
     def _score(self, node):
         """(score, -cost) if we exit from this node (EXIT uses one more turn)."""
@@ -115,9 +154,11 @@ class AgentController:
         return (max(0, state.base_points + value - state.deduction_rate * excess), -cost)
 
     def _children(self, node):
-        """Every situation reachable with one legal action."""
+        """Every situation reachable with one legal, safe action."""
         children = []
         turn = node.turn + 1
+        now = self._patrol_cells(node.turn)     # occupied when the action starts
+        after = self._patrol_cells(turn)        # occupied once the action is done
         for action_type, dr, dc in MOVES:
             r = node.row + dr
             c = node.column + dc
@@ -130,28 +171,40 @@ class AgentController:
                 pos = self._enemies[i].position
                 if not node.defeated[i] and (pos.row, pos.column) == (r, c):
                     blocked = True
-            if not blocked:
-                children.append(SearchNode(r, c, node.collected, node.defeated,
-                                           turn, node, WorldAction(action_type)))
+            if blocked:
+                continue
+            if (r, c) in now:       # a patrol is there when the move starts: rejected
+                continue
+            if (r, c) in after:     # a patrol moves onto us right after: run ends
+                continue
+            children.append(SearchNode(r, c, node.collected, node.defeated,
+                                       turn, node, WorldAction(action_type)))
 
-        for i in range(len(self._artifacts)):   # collect on our tile
-            pos = self._artifacts[i].position
-            if not node.collected[i] and (pos.row, pos.column) == (node.row, node.column):
-                new_collected = list(node.collected)
-                new_collected[i] = True
-                action = WorldAction(WorldActionType.COLLECT, target_id=self._artifacts[i].artifact_id)
-                children.append(SearchNode(node.row, node.column, new_collected,
-                                           node.defeated, turn, node, action))
-
-        for i in range(len(self._enemies)):     # engage a neighbor
-            pos = self._enemies[i].position
-            distance = abs(pos.row - node.row) + abs(pos.column - node.column)
-            if not node.defeated[i] and distance == 1:
-                new_defeated = list(node.defeated)
-                new_defeated[i] = True
-                action = WorldAction(WorldActionType.ENGAGE, target_id=self._enemies[i].enemy_id)
+        # Actions that keep the explorer on the same tile are only safe
+        # if no patrol arrives on this tile after the action.
+        if (node.row, node.column) not in after:
+            if self._can_wait:
                 children.append(SearchNode(node.row, node.column, node.collected,
-                                           new_defeated, turn, node, action))
+                                           node.defeated, turn, node, WorldAction.wait()))
+
+            for i in range(len(self._artifacts)):   # collect on our tile
+                pos = self._artifacts[i].position
+                if not node.collected[i] and (pos.row, pos.column) == (node.row, node.column):
+                    new_collected = list(node.collected)
+                    new_collected[i] = True
+                    action = WorldAction(WorldActionType.COLLECT, target_id=self._artifacts[i].artifact_id)
+                    children.append(SearchNode(node.row, node.column, new_collected,
+                                               node.defeated, turn, node, action))
+
+            for i in range(len(self._enemies)):     # engage a neighbor
+                pos = self._enemies[i].position
+                distance = abs(pos.row - node.row) + abs(pos.column - node.column)
+                if not node.defeated[i] and distance == 1:
+                    new_defeated = list(node.defeated)
+                    new_defeated[i] = True
+                    action = WorldAction(WorldActionType.ENGAGE, target_id=self._enemies[i].enemy_id)
+                    children.append(SearchNode(node.row, node.column, node.collected,
+                                               new_defeated, turn, node, action))
         return children
 
     def _rebuild_plan(self, last_node):

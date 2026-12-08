@@ -41,13 +41,13 @@ class AgentController:
 
     def choose_action(self, state: WorldSnapshot, agent_id: str) -> WorldAction:
         here = (state.agent_position.row, state.agent_position.column, state.turn)
-        # If the plan does not match where we really are, make a new one.
+        # If the plan does not match where we really are then make a new one/route.
         if len(self._plan) == 0 or self._plan[0][:3] != here:
             self._plan = self._make_plan(state)
         if len(self._plan) > 0:
             return self._plan.pop(0)[3]
         if WorldActionType.WAIT in state.allowed_actions:
-            return WorldAction.wait()          # no safe plan found: do nothing
+            return WorldAction.wait()          # if no safe plan found so do nothing
         return WorldAction(WorldActionType.EXIT)
 
     def _make_plan(self, state):
@@ -57,18 +57,17 @@ class AgentController:
         self._state = state
         self._can_wait = WorldActionType.WAIT in state.allowed_actions
 
-        # The last turn on which an accepted action may happen.
         self._limit = state.max_turns
         if state.deadline_turn is not None:
             self._limit = min(self._limit, state.deadline_turn)
 
-        # Patrols move on a schedule and cannot be engaged, so they are NOT static enemies.
+        # Patrols move on a schedule and cannot be engaged which means dili sila static.
         self._patrols = list(level.patrols)
         patrol_ids = []
         for patrol in self._patrols:
             patrol_ids.append(patrol.enemy_id)
         self._base_turn = state.turn
-        self._phase0 = []        # each patrol's phase right now
+        self._phase0 = []
         for patrol in self._patrols:
             phase = (patrol.initial_phase + state.turn) % len(patrol.positions)
             for observation in state.enemy_observations:
@@ -76,8 +75,7 @@ class AgentController:
                     phase = observation.phase
             self._phase0.append(phase)
         self._cells_at = {}      # turn -> set of cells occupied by patrols
-
-        # Artifacts and static enemies as parallel lists (index i matches).
+          
         self._artifacts = list(level.artifacts)
         self._enemies = []
         for enemy in level.enemies:
@@ -96,11 +94,10 @@ class AgentController:
         seen = set()
         seen.add(self._key(start))
         best_node = None
-        best_result = None   # (score, -cost): bigger is better
+        best_result = None   # (score, -cost) bigger score is better with lower cost
 
         while len(queue) > 0:
             node = queue.popleft()
-            # EXIT is one more accepted action, so it must still fit before the limit.
             if (node.row, node.column) == self._goal and node.turn < self._limit:
                 result = self._score(node)
                 if best_result is None or result > best_result:
@@ -133,7 +130,7 @@ class AgentController:
         """Same value for two nodes in the same situation."""
         key = (node.row, node.column, tuple(node.collected), tuple(node.defeated))
         if len(self._patrols) > 0:
-            key = key + (node.turn,)    # with patrols, WHEN you are somewhere matters
+            key = key + (node.turn,)
         return key
 
     def _score(self, node):
@@ -157,8 +154,8 @@ class AgentController:
         """Every situation reachable with one legal, safe action."""
         children = []
         turn = node.turn + 1
-        now = self._patrol_cells(node.turn)     # occupied when the action starts
-        after = self._patrol_cells(turn)        # occupied once the action is done
+        now = self._patrol_cells(node.turn)
+        after = self._patrol_cells(turn)
         for action_type, dr, dc in MOVES:
             r = node.row + dr
             c = node.column + dc
@@ -173,21 +170,19 @@ class AgentController:
                     blocked = True
             if blocked:
                 continue
-            if (r, c) in now:       # a patrol is there when the move starts: rejected
+            if (r, c) in now:
                 continue
-            if (r, c) in after:     # a patrol moves onto us right after: run ends
+            if (r, c) in after:
                 continue
             children.append(SearchNode(r, c, node.collected, node.defeated,
                                        turn, node, WorldAction(action_type)))
 
-        # Actions that keep the explorer on the same tile are only safe
-        # if no patrol arrives on this tile after the action.
         if (node.row, node.column) not in after:
             if self._can_wait:
                 children.append(SearchNode(node.row, node.column, node.collected,
                                            node.defeated, turn, node, WorldAction.wait()))
 
-            for i in range(len(self._artifacts)):   # collect on our tile
+            for i in range(len(self._artifacts)):
                 pos = self._artifacts[i].position
                 if not node.collected[i] and (pos.row, pos.column) == (node.row, node.column):
                     new_collected = list(node.collected)
@@ -196,7 +191,7 @@ class AgentController:
                     children.append(SearchNode(node.row, node.column, new_collected,
                                                node.defeated, turn, node, action))
 
-            for i in range(len(self._enemies)):     # engage a neighbor
+            for i in range(len(self._enemies)):
                 pos = self._enemies[i].position
                 distance = abs(pos.row - node.row) + abs(pos.column - node.column)
                 if not node.defeated[i] and distance == 1:

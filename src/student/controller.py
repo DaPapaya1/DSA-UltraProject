@@ -26,18 +26,18 @@ class SearchNode:
     def __init__(self, row, column, collected, defeated, turn, parent, action):
         self.row = row
         self.column = column
-        self.collected = collected   # list of True/False, one per artifact
-        self.defeated = defeated     # list of True/False, one per enemy
+        self.collected = collected   # list of True/False kada artifact
+        self.defeated = defeated     # list of True/False kada enemy
         self.turn = turn
-        self.parent = parent         # the node we came from (None at the start)
-        self.action = action         # the action that led here
+        self.parent = parent         # ang NODE kung asa gikan (None at the start)
+        self.action = action         # murag current action
 
 
 class AgentController:
     """A new controller is constructed for each run; arrival still needs EXIT."""
 
     def __init__(self) -> None:
-        self._plan = []   # list of (row, column, turn, action)
+        self._plan = []   # list (row, column, turn, action)
 
     def choose_action(self, state: WorldSnapshot, agent_id: str) -> WorldAction:
         here = (state.agent_position.row, state.agent_position.column, state.turn)

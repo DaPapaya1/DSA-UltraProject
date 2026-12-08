@@ -27,7 +27,7 @@ class LevelGenerator:
 
     def generate_level(self, specification: LevelSpecification, seed: int) -> LevelDefinition:
         spec = specification
-        # Each attempt asks for a terrain with the next seed (seed, seed+1, ...).
+        # kada attempt gapangayo ug terrain with the next seed (seed, seed+1, ...).
         for attempt in range(spec.max_attempts):
             try:
                 terrain = self.__terrain_generator.generate_terrain(spec.terrain_spec, seed + attempt)
@@ -39,7 +39,7 @@ class LevelGenerator:
                 return level
         raise GenerationFailure("LevelGenerator", "no valid level found within the attempt limit")
 
-    # ------------------------------------------------------------ map helpers
+    # map
     def _floor_neighbors(self, rows, r, c):
         """Floor tiles next to (r, c), in a fixed order."""
         result = []
@@ -113,14 +113,13 @@ class LevelGenerator:
                 return True
         return False
 
-    # ----------------------------------------------------------- level building
+    # level building
     def _build_level(self, spec, seed, terrain, rng):
         rows = terrain.terrain_rows
         tiles = self._floor_tiles(rows)
         if len(tiles) < 2:
             return None
 
-        # Count branch tiles (3+ neighbors) and dead ends (1 neighbor).
         branches = 0
         dead_ends = 0
         leaves = []
@@ -134,14 +133,12 @@ class LevelGenerator:
         if branches < spec.min_branch_tiles or dead_ends > spec.max_dead_end_tiles:
             return None
 
-        # Paths and trees must start and end on a leaf (a dead-end tile).
         if spec.terrain_spec.topology == TerrainTopology.GENERAL:
             candidates = tiles
         else:
             candidates = leaves
 
-        # Collect every allowed (start, exit) pair. The first number is the
-        # negative distance, so sorting puts the longest routes first.
+        # Collect tanang allowed nga route (start, exit), gi List with the longest route as first item.
         pairs = []
         for start in candidates:
             distances = self._route_distances(rows, start)
@@ -153,7 +150,6 @@ class LevelGenerator:
                     pairs.append([-d, 0, start, goal])
         if len(pairs) == 0:
             return None
-        # Shuffle first (seeded), then sort, so equally long routes vary by seed.
         rng.shuffle(pairs)
         for i in range(len(pairs)):
             pairs[i][1] = i
@@ -173,7 +169,7 @@ class LevelGenerator:
         return self._place_entities(spec, seed, terrain, rng, tiles, start, goal)
 
     def _place_entities(self, spec, seed, terrain, rng, tiles, start, goal):
-        # Tiles where artifacts may go, and tiles where enemies may go.
+        # tiles kung asa ang enemy or artifact mabutang
         artifact_tiles = []
         enemy_tiles = []
         for tile in tiles:
@@ -181,7 +177,7 @@ class LevelGenerator:
             if on_endpoint and not spec.allow_entities_on_endpoints:
                 continue
             artifact_tiles.append(tile)
-            if tile != start:          # an enemy may never start on the start tile
+            if tile != start:
                 enemy_tiles.append(tile)
 
         if spec.enemy_count > 0 and len(enemy_tiles) == 0:
@@ -193,7 +189,7 @@ class LevelGenerator:
         if enemy_spots is None:
             return None
         if not spec.allow_entity_overlap:
-            # Artifacts must not share a tile with an enemy.
+            # dili pwede mag isa ang artifact ug ang enemy sa isa ka tile
             free_tiles = []
             for tile in artifact_tiles:
                 if tile not in enemy_spots:

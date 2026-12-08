@@ -30,7 +30,7 @@ class TerrainGenerator:
         else:
             grid = self._make_general(spec, rng)  
 
-        # FIX: also reject a grid whose floor count is outside the allowed range.
+        # reject a grid whose floor count is outside the allowed range.
         if grid is None or not self._is_valid(spec, grid):
             raise GenerationFailure("TerrainGenerator", "no terrain fits the specification")
 
@@ -46,7 +46,7 @@ class TerrainGenerator:
             rows.append(text)
         return Terrain(tuple(rows))
 
-    # FIX: new method, the final validity check.
+    # final validity check.
     def _is_valid(self, spec, grid):
         floor = self._count_floor(grid)
         return spec.min_open_tiles <= floor <= spec.max_open_tiles
@@ -128,7 +128,7 @@ class TerrainGenerator:
             n = n - 1
         return None
 
-#BRANCHING TREES
+    #BRANCHING TREES
     def _has_branch(self, spec, grid):
         """True if some floor cell touches three or more floor cells."""
         for r in range(spec.rows):
@@ -195,7 +195,7 @@ class TerrainGenerator:
                 has_branch = True
         return grid
 
-        #GENERAL
+    #GENERAL
     def _touching_cells(self, grid, spec):
         """Wall cells that touch at least one floor cell."""
         result = []
